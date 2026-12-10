@@ -412,6 +412,11 @@ jobs:
           channel: "stable"
           flutter-version: ${{ env.FLUTTER_VERSION }}
 
+      - name: Add flutter to PATH
+        run: |
+          if (-not (Test-Path "$env:FLUTTER_ROOT\bin\flutter.bat")) { Write-Error "flutter.bat non trovato in $env:FLUTTER_ROOT\bin"; Get-ChildItem $env:FLUTTER_ROOT -ErrorAction SilentlyContinue; exit 1 }
+          "$env:FLUTTER_ROOT\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
       # https://github.com/flutter/flutter/issues/155685
       - name: Replace engine with rustdesk custom flutter engine
         run: |
