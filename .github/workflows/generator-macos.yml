@@ -73,7 +73,7 @@ jobs:
             }
           - {
               target: aarch64-apple-darwin,
-              os: macos-15,
+              os: self-hosted,
               # extra-build-args: "--disable-flutter-texture-render", # disable this for mac, because we see a lot of users reporting flickering both on arm and x64, and we can not confirm if texture rendering has better performance if htere is no vram, https://github.com/rustdesk/rustdesk/issues/6296
               extra-build-args: "--screencapturekit",
               extra-cargo-features: ",screencapturekit",
@@ -87,6 +87,24 @@ jobs:
       - name: Use Xcode 26 on macos-15
         if: matrix.job.os == 'macos-15'
         run: sudo xcode-select -s /Applications/Xcode_26.3.app
+
+      - name: Prepare self-hosted Mac
+        if: matrix.job.os == 'self-hosted'
+        shell: bash
+        run: |
+          # Everything Rust-related stays inside the runner folder (_work/_rust)
+          R="$(dirname "$RUNNER_WORKSPACE")/_rust"
+          echo "RUSTUP_HOME=$R/rustup" >> $GITHUB_ENV
+          echo "CARGO_HOME=$R/cargo" >> $GITHUB_ENV
+          echo "LANG=en_US.UTF-8" >> $GITHUB_ENV
+          echo "LC_ALL=en_US.UTF-8" >> $GITHUB_ENV
+          echo "HOMEBREW_NO_AUTO_UPDATE=1" >> $GITHUB_ENV
+          echo "HOMEBREW_NO_INSTALL_CLEANUP=1" >> $GITHUB_ENV
+          echo "$R/cargo/bin" >> $GITHUB_PATH
+          echo "$(brew --prefix python@3.13)/libexec/bin" >> $GITHUB_PATH
+          if [ ! -x "$R/cargo/bin/rustup" ]; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | RUSTUP_HOME="$R/rustup" CARGO_HOME="$R/cargo" sh -s -- -y --no-modify-path --default-toolchain none
+          fi
 
       - name: Checkout Repository
         uses: actions/checkout@v7
@@ -316,6 +334,7 @@ jobs:
           fi
 
       - name: Install NASM
+        if: matrix.job.os != 'self-hosted'
         run: |
           # Install NASM 2.16.x from official release.
           # Do NOT use `brew install nasm` which installs NASM 3.x.
@@ -756,7 +775,7 @@ jobs:
 
       - name: Create DMG
         run: |
-          cd /Users/runner/work/${{ github.event.repository.name }}/${{ github.event.repository.name }}/flutter/build/macos/Build/Products/Release
+          cd "$GITHUB_WORKSPACE/flutter/build/macos/Build/Products/Release"
           # Print directory contents for debugging
           echo "Directory contents:"
           ls -la
@@ -770,7 +789,10 @@ jobs:
             exit 1
           fi
           echo "Creating DMG for ${{ env.appname }}.app"
-          create-dmg \
+          EXTRA_DMG_ARGS=""
+          # self-hosted: no AppleScript to Finder (would need an Automation permission prompt)
+          [ "${{ matrix.job.os }}" = "self-hosted" ] && EXTRA_DMG_ARGS="--skip-jenkins"
+          create-dmg $EXTRA_DMG_ARGS \
             --volname "${{ env.appname }}" \
             --window-pos 200 120 \
             --window-size 800 400 \
