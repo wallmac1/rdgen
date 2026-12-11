@@ -604,6 +604,14 @@ jobs:
         run: |
           mkdir -p ./build/macos/Build/Products/Release/RustDesk.app/Contents/MacOS
 
+      - name: Raise Pods deployment target (Xcode 27 on self-hosted)
+        if: matrix.job.os == 'self-hosted'
+        shell: bash
+        run: |
+          # Xcode 27 rejects pods targeting macOS < 12.0; force all pods to 12.3 (same minimum as the arm64 app)
+          perl -pi -e 's/^(\s*)flutter_additional_macos_build_settings\(target\)\s*$/$&$1target.build_configurations.each { |c| c.build_settings["MACOSX_DEPLOYMENT_TARGET"] = "12.3" }\n/' flutter/macos/Podfile
+          grep -n "MACOSX_DEPLOYMENT_TARGET" flutter/macos/Podfile
+
       - name: Build rustdesk
         run: |
           if [ "${{ matrix.job.target }}" = "aarch64-apple-darwin" ]; then
@@ -626,7 +634,7 @@ jobs:
           APP=$(find ./flutter/build/macos/Build/Products/Release -maxdepth 1 -name "*.app" | head -n 1)
           echo "App bundle: $APP"
           # load_custom_client() on macOS looks in <Contents/MacOS>/../Resources,
-          # i.e. Contents/Resources/custom_.txt ‚Äî not next to the executable.
+          # i.e. Contents/Resources/custom_.txt — not next to the executable.
           mkdir -p "$APP/Contents/Resources"
           echo -n '${{ env.custom }}' > "$APP/Contents/Resources/custom_.txt"
           ls -l "$APP/Contents/Resources/custom_.txt"
