@@ -65,7 +65,8 @@ jobs:
         job:
           - {
               target: x86_64-apple-darwin,
-              os: macos-26-intel, #macos-latest or macos-14 use M1 now, https://docs.github.com/en/actions/using-github-hosted-runners/about-github-hosted-runners/about-github-hosted-runners#:~:text=14%20GB-,macos%2Dlatest%20or%20macos%2D14,-The%20macos%2Dlatestlabel
+              os: self-hosted, # Wallnet: compilato per Intel sul Mac Apple Silicon (Homebrew non ha piu' pacchetti Intel: su GitHub compila tutto e supera le 6 ore)
+              # os: macos-26-intel, #macos-latest or macos-14 use M1 now, https://docs.github.com/en/actions/using-github-hosted-runners/about-github-hosted-runners/about-github-hosted-runners#:~:text=14%20GB-,macos%2Dlatest%20or%20macos%2D14,-The%20macos%2Dlatestlabel
               extra-build-args: "",
               extra-cargo-features: "",
               arch: x86_64,
@@ -107,6 +108,18 @@ jobs:
           echo "$V/bin" >> $GITHUB_PATH
           if [ ! -x "$R/cargo/bin/rustup" ]; then
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | RUSTUP_HOME="$R/rustup" CARGO_HOME="$R/cargo" sh -s -- -y --no-modify-path --default-toolchain none
+          fi
+          if [ "${{ matrix.job.target }}" = "x86_64-apple-darwin" ]; then
+            # Intel build on Apple Silicon: x86 libraries need NASM 2.x (Homebrew has 3.x); the binary runs with Rosetta
+            N="$(dirname "$RUNNER_WORKSPACE")/_nasm"
+            if [ ! -x "$N/nasm" ]; then
+              mkdir -p "$N" && cd "$N"
+              curl -fsSL -o nasm.zip https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/macosx/nasm-2.16.03-macosx.zip
+              unzip -o -q nasm.zip && cp nasm-2.16.03/nasm nasm-2.16.03/ndisasm . && rm -rf nasm.zip nasm-2.16.03
+            fi
+            "$N/nasm" -v
+            echo "$N" >> $GITHUB_PATH
+            echo "VCPKG_DEFAULT_TRIPLET=x64-osx" >> $GITHUB_ENV
           fi
 
       - name: Checkout Repository
@@ -614,7 +627,7 @@ jobs:
 
       - name: Build rustdesk
         run: |
-          if [ "${{ matrix.job.target }}" = "aarch64-apple-darwin" ]; then
+          if [ "${{ matrix.job.target }}" = "aarch64-apple-darwin" ] || [ "${{ matrix.job.os }}" = "self-hosted" ]; then
             MIN_MACOS_VERSION="12.3"
             sed -i -e "s/MACOSX_DEPLOYMENT_TARGET\=[0-9]*.[0-9]*/MACOSX_DEPLOYMENT_TARGET=${MIN_MACOS_VERSION}/" build.py
             sed -i -e "s/platform :osx, '.*'/platform :osx, '${MIN_MACOS_VERSION}'/" flutter/macos/Podfile
@@ -622,6 +635,15 @@ jobs:
             sed -i -e "s/MACOSX_DEPLOYMENT_TARGET = [0-9]*.[0-9]*;/MACOSX_DEPLOYMENT_TARGET = ${MIN_MACOS_VERSION};/" flutter/macos/Runner.xcodeproj/project.pbxproj
           fi
           sed -i -e "s/RustDesk.app/\"${{ env.appname }}.app\"/" build.py
+          if [ "${{ matrix.job.os }}" = "self-hosted" ] && [ "${{ matrix.job.target }}" = "x86_64-apple-darwin" ]; then
+            # Intel on Apple Silicon: cargo cross-compiles to target/x86_64-apple-darwin/release, Xcode builds only x86_64
+            export CARGO_BUILD_TARGET=x86_64-apple-darwin
+            export PKG_CONFIG_ALLOW_CROSS=1
+            perl -pi -e 's#target/release/#target/x86_64-apple-darwin/release/#g; s#^(\s*)mac_arch = .*$#$1mac_arch = "x86_64"#' build.py
+            perl -pi -e 's#\.\./\.\./target/release#../../target/x86_64-apple-darwin/release#g' flutter/macos/Runner.xcodeproj/project.pbxproj
+            grep -n 'mac_arch = \|x86_64-apple-darwin/release' build.py
+            grep -n 'x86_64-apple-darwin/release' flutter/macos/Runner.xcodeproj/project.pbxproj
+          fi
           ./build.py --flutter --hwcodec --unix-file-copy-paste ${{ matrix.job.extra-build-args }}
 
       # - name: Copy service file
