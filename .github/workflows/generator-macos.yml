@@ -120,6 +120,8 @@ jobs:
             "$N/nasm" -v
             echo "$N" >> $GITHUB_PATH
             echo "VCPKG_DEFAULT_TRIPLET=x64-osx" >> $GITHUB_ENV
+            # RustDesk lists ffmpeg as a "host" dependency on macOS: host must be x64 too (tools run with Rosetta)
+            echo "VCPKG_DEFAULT_HOST_TRIPLET=x64-osx" >> $GITHUB_ENV
           fi
 
       - name: Checkout Repository
